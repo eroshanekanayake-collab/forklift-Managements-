@@ -2831,7 +2831,7 @@ function renderReport() {
 /* ---- QR labels ---- */
 const QR_SIZES = { '2x3': { cols: 2, rows: 3, lw: 95, lh: 90 }, '3x4': { cols: 3, rows: 4, lw: 63, lh: 66 }, '4x5': { cols: 4, rows: 5, lw: 47, lh: 54 } };
 /* The QR labels must open the OPERATOR app (never the admin or supervisor app). Put its https link here, or paste it once in Settings > QR labels. */
-const OPERATOR_APP_URL = 'https://iroshanekanayake.github.io/Forklift-operator-/';
+const OPERATOR_APP_URL = 'https://eroshanekanayake-collab.github.io/Forklift-operator-/';
 const opBase = () => String(appSettings.operatorUrl || OPERATOR_APP_URL || '').trim();
 const normLink = s => String(s || '').replace(/[?#].*$/, '').replace(/index\.html?$/i, '').replace(/\/+$/, '').toLowerCase();
 const isSelfLink = s => normLink(s) === normLink(location.origin + location.pathname);
@@ -3335,12 +3335,12 @@ function openQrChoice(unit) {
 
 /* ---- cloud sync (Firebase Firestore). Optional: the app keeps working offline and saves on the phone first ---- */
 const FIREBASE_CONFIG = {
-  apiKey: "AIzaSyBzgqcp5zM_Ny95DGqlMwUikiG49zQ_LVw",
-  authDomain: "lion-brewery-app.firebaseapp.com",
-  projectId: "lion-brewery-app",
-  storageBucket: "lion-brewery-app.firebasestorage.app",
-  messagingSenderId: "770106674062",
-  appId: "1:770106674062:web:7778041fecde71bbb1f2df"
+  apiKey: "AIzaSyCw0yNlvLEtnxhYq1Ixt3P7JoAnhlY49Qo",
+  authDomain: "lion-beer-company.firebaseapp.com",
+  projectId: "lion-beer-company",
+  storageBucket: "lion-beer-company.firebasestorage.app",
+  messagingSenderId: "206433081762",
+  appId: "1:206433081762:web:f20c41f2b12fffbcd4fafb"
 };
 const Cloud = (() => {
   let db = null, ready = false, started = false, reason = '';
