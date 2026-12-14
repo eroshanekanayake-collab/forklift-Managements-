@@ -2357,7 +2357,7 @@ function renderPills() {
   $('modelPillGroup').innerHTML = appSettings.models.map(m => pill(m, selectedModel === m, 'selectModel')).join('');
 }
 /* ---- the Inspect form follows the clock: today's date and the shift that is running now (until the person picks something by hand) ---- */
-const APP_VERSION = 'v11.11';
+const APP_VERSION = 'v11.12';
 let dsTouched = false, hiddenAt = 0;
 function autoDateShift() {
   if (editingId || dsTouched) return;
@@ -3414,7 +3414,7 @@ const Cloud = (() => {
   function guard() {
     if (!IS_ADMIN) return;
     let ok = false; try { ok = localStorage.getItem(ADMIN_OK) === '1'; } catch (e) {}
-    if (!(ok && !navigator.onLine)) showGate(false);   // locked until Google confirms who this is
+    if (!ok) showGate(false);   // a phone already verified as admin opens straight away; start() still checks and locks if that changed
   }
   function cloudUserLabel() { const el = $('cloudLoginState'); if (!el) return; const u = firebase.auth().currentUser; el.textContent = u && !u.isAnonymous ? 'Signed in: ' + u.email : 'Not signed in (cannot edit or delete shared records)'; }
   function showGate(closable) {
