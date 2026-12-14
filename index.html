@@ -2357,7 +2357,7 @@ function renderPills() {
   $('modelPillGroup').innerHTML = appSettings.models.map(m => pill(m, selectedModel === m, 'selectModel')).join('');
 }
 /* ---- the Inspect form follows the clock: today's date and the shift that is running now (until the person picks something by hand) ---- */
-const APP_VERSION = 'v11.12';
+const APP_VERSION = 'v11.13';
 let dsTouched = false, hiddenAt = 0;
 function autoDateShift() {
   if (editingId || dsTouched) return;
@@ -3342,6 +3342,10 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "206433081762",
   appId: "1:206433081762:web:f20c41f2b12fffbcd4fafb"
 };
+/* Each app (admin / supervisor / operator) uses its OWN named Firebase app, so its sign-in is stored separately.
+   All three apps live on the same github.io address, so with the default (shared) app a sign-in in one app replaced the sign-in in the others. */
+const HASAPP = () => !!(window.firebase && firebase.apps && firebase.apps.some(a => a.name === APP_ROLE));
+const FBA = () => firebase.app(APP_ROLE).auth();
 const Cloud = (() => {
   let db = null, ready = false, started = false, reason = '';
   const base = 'https://www.gstatic.com/firebasejs/10.12.2/';
@@ -3349,14 +3353,14 @@ const Cloud = (() => {
   const LABEL = { ok: ['\u25CF Synced', '#16a34a'], off: ['\u25CF Not synced', '#6b7280'], err: ['\u25CF Sync problem', '#dc2626'], busy: ['\u25CF Syncing...', '#d97706'] };
   function setState(st, r) { reason = r || ''; const el = $('cloudStatus'); if (!el) return; el.textContent = LABEL[st][0]; el.style.background = LABEL[st][1]; el.dataset.state = st; }
   function loadScript(src) { return new Promise((res, rej) => { const t = document.createElement('script'); t.src = src; t.onload = res; t.onerror = () => rej(new Error('Could not load Firebase files (check internet)')); document.head.appendChild(t); }); }
-  function myUid() { try { const u = firebase.auth().currentUser; return u ? u.uid : ''; } catch (e) { return ''; } }
+  function myUid() { try { const u = FBA().currentUser; return u ? u.uid : ''; } catch (e) { return ''; } }
   function clean(l) { const c = JSON.parse(JSON.stringify(l)); c.photoIds = { ...(l.photos || {}) }; c.photos = {}; if (!c.updatedAt) c.updatedAt = c.createdAt || Date.now(); if (!c.uid) c.uid = myUid(); return c; }
   async function push(l) { if (!ready) return; try { await db.collection('logs').doc(l.id).set(clean(l)); setState('ok'); flushPhotos(); } catch (e) { if (e.code === 'permission-denied' && l.uid && l.uid !== myUid()) return; /* someone else's report: only its owner or a supervisor may rewrite it */ setState('err', e.code || e.message); } }
   let cfgWarned = false;
   function cfgWarn(e) { if (cfgWarned) return; cfgWarned = true; showToast('Settings not shared yet', 'Add the new rule from FIRESTORE_RULES.txt in the Firebase console (' + (e.code || e.message) + ').', 'fa-triangle-exclamation'); }
   async function pushPart(p) { if (!ready || !canWritePart(p)) return; const ts = cfgTs[p] || Date.now(); try { await db.collection('config').doc(p).set({ ...partDoc(p), updatedAt: ts }); cloudTs[p] = ts; } catch (e) { cfgWarn(e); } }
   function pushConfig() { CFG_PARTS.forEach(p => { if (canWritePart(p) && (cfgTs[p] || 0) > (cloudTs[p] || 0)) pushPart(p); }); }
-  function isSignedIn() { try { const u = window.firebase && firebase.apps && firebase.apps.length ? firebase.auth().currentUser : null; return !!(u && !u.isAnonymous); } catch (e) { return false; } }
+  function isSignedIn() { try { const u = window.firebase && HASAPP() ? FBA().currentUser : null; return !!(u && !u.isAnonymous); } catch (e) { return false; } }
   async function remove(id) { if (!ready) return; try { await db.collection('logs').doc(id).delete(); } catch (e) { setState('err', e.code || e.message); } }
   /* repair / service records: collection "services" */
   let svcWarned = false;
@@ -3416,7 +3420,7 @@ const Cloud = (() => {
     let ok = false; try { ok = localStorage.getItem(ADMIN_OK) === '1'; } catch (e) {}
     if (!ok) showGate(false);   // a phone already verified as admin opens straight away; start() still checks and locks if that changed
   }
-  function cloudUserLabel() { const el = $('cloudLoginState'); if (!el) return; const u = firebase.auth().currentUser; el.textContent = u && !u.isAnonymous ? 'Signed in: ' + u.email : 'Not signed in (cannot edit or delete shared records)'; }
+  function cloudUserLabel() { const el = $('cloudLoginState'); if (!el) return; const u = FBA().currentUser; el.textContent = u && !u.isAnonymous ? 'Signed in: ' + u.email : 'Not signed in (cannot edit or delete shared records)'; }
   function showGate(closable) {
     if (OPERATOR_ONLY || document.getElementById('cloudGate')) return;
     const g = document.createElement('div'); g.id = 'cloudGate';
@@ -3442,13 +3446,13 @@ const Cloud = (() => {
     q('cgEye').onclick = () => { const p = q('cgP'), s = p.type === 'password'; p.type = s ? 'text' : 'password'; q('cgEye').innerHTML = '<i class="fa-solid ' + (s ? 'fa-eye-slash' : 'fa-eye') + '"></i>'; };
     q('cgSkip').onclick = () => g.remove();
     const fail = e => { const c = (e && e.code) || ''; err(['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-email'].includes(c) ? 'Wrong email or password' : c === 'auth/network-request-failed' ? 'No internet' : c === 'auth/unauthorized-domain' ? 'Add this website in Firebase > Authentication > Settings > Authorized domains' : (c === 'auth/popup-closed-by-user' || c === 'auth/cancelled-popup-request') ? '' : (c || String(e))); };
-    q('cgGo').onclick = async () => { err(''); const em = q('cgE').value.trim(), pw = q('cgP').value; if (!em || !pw) { err('Enter email and password'); return; } try { await firebase.auth().signInWithEmailAndPassword(em, pw); location.reload(); } catch (e) { fail(e); } };
-    q('cgGoogle').onclick = async () => { err(''); if (!window.firebase || !firebase.apps.length) { err('Still connecting. Check internet and try again.'); return; } const pv = new firebase.auth.GoogleAuthProvider(); pv.setCustomParameters({ prompt: 'select_account' }); try { await firebase.auth().signInWithPopup(pv); location.reload(); } catch (e) { if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') { try { await firebase.auth().signInWithRedirect(pv); } catch (e2) { fail(e2); } } else fail(e); } };
+    q('cgGo').onclick = async () => { err(''); const em = q('cgE').value.trim(), pw = q('cgP').value; if (!em || !pw) { err('Enter email and password'); return; } try { await FBA().signInWithEmailAndPassword(em, pw); location.reload(); } catch (e) { fail(e); } };
+    q('cgGoogle').onclick = async () => { err(''); if (!window.firebase || !HASAPP()) { err('Still connecting. Check internet and try again.'); return; } const pv = new firebase.auth.GoogleAuthProvider(); pv.setCustomParameters({ prompt: 'select_account' }); try { await FBA().signInWithPopup(pv); location.reload(); } catch (e) { if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') { try { await FBA().signInWithRedirect(pv); } catch (e2) { fail(e2); } } else fail(e); } };
   }
-  async function login() { if (OPERATOR_ONLY) return; if (!window.firebase || !firebase.apps.length) await start(); showGate(true); }
+  async function login() { if (OPERATOR_ONLY) return; if (!window.firebase || !HASAPP()) await start(); showGate(true); }
   async function selfTest() {
     if (!ready || !navigator.onLine) { showToast('Not ready', 'Wait until it says Synced (needs internet), then try again.', 'fa-triangle-exclamation'); return; }
-    const u = firebase.auth().currentUser, signed = !!(u && !u.isAnonymous);
+    const u = FBA().currentUser, signed = !!(u && !u.isAnonymous);
     const lim = p => Promise.race([p, new Promise(r => setTimeout(() => r('timeout'), 8000))]);
     const run = async f => { try { const r = await lim(f()); return r === 'timeout' ? 'timeout' : 'allowed'; } catch (e) { return e.code === 'permission-denied' ? 'denied' : 'error ' + (e.code || ''); } };
     const rd = await run(() => db.collection('logs').limit(1).get());
@@ -3457,27 +3461,27 @@ const Cloud = (() => {
     const wantDl = signed && IS_ADMIN ? 'allowed' : 'denied', ok = rd === 'allowed' && dl === wantDl && dc === 'denied';
     showToast('Security test: ' + (ok ? 'PASS' : 'FAIL'), (signed ? (IS_ADMIN ? 'Admin' : 'Signed in') : 'Not signed in') + '. Read: ' + rd + '. Delete reports: ' + dl + ' (expected ' + wantDl + '). Delete settings: ' + dc + ' (expected denied).', ok ? 'fa-shield-halved' : 'fa-triangle-exclamation');
   }
-  async function logout() { adminMark(false); try { await firebase.auth().signOut(); } catch (e) {} location.reload(); }
+  async function logout() { adminMark(false); try { await FBA().signOut(); } catch (e) {} location.reload(); }
   async function start() {
     if (started) return; started = true;
     if (!navigator.onLine) { started = false; setState('off', 'No internet'); window.addEventListener('online', start, { once: true }); return; }
     setState('busy');
     try {
       if (!window.firebase) { await loadScript(base + 'firebase-app-compat.js'); await loadScript(base + 'firebase-auth-compat.js'); await loadScript(base + 'firebase-firestore-compat.js'); }
-      if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
-      const cur = await new Promise(r => { const un = firebase.auth().onAuthStateChanged(u => { un(); r(u); }); });
+      if (!HASAPP()) firebase.initializeApp(FIREBASE_CONFIG, APP_ROLE);
+      const cur = await new Promise(r => { const un = FBA().onAuthStateChanged(u => { un(); r(u); }); });
       if (IS_ADMIN) {
         if (!isAdminUser(cur)) {
           adminMark(false); started = false; setState('off', 'Admin sign in needed'); showGate(false);
-          if (cur && !cur.isAnonymous) { document.getElementById('cgErr').textContent = cur.email + ' is not an admin account'; await firebase.auth().signOut(); }
+          if (cur && !cur.isAnonymous) { document.getElementById('cgErr').textContent = cur.email + ' is not an admin account'; await FBA().signOut(); }
           return;   // nothing is loaded or sent for anyone else
         }
         adminMark(true); const g = document.getElementById('cloudGate'); if (g) g.remove();
       }
-      if (!cur) await firebase.auth().signInAnonymously();
+      if (!cur) await FBA().signInAnonymously();
       cloudUserLabel();
-      { const cu = firebase.auth().currentUser; if (!OPERATOR_ONLY && cu && cu.isAnonymous) showGate(false); }
-      db = firebase.firestore(); ready = true; let first = true;
+      { const cu = FBA().currentUser; if (!OPERATOR_ONLY && cu && cu.isAnonymous) showGate(false); }
+      db = firebase.app(APP_ROLE).firestore(); ready = true; let first = true;
       CFG_PARTS.forEach(p => db.collection('config').doc(p).onSnapshot(doc => { partExists[p] = doc.exists; if (doc.exists) cloudTs[p] = (doc.data() || {}).updatedAt || 0; handlePartSnap(p, doc, pushPart); }, cfgWarn));
       db.collection('config').doc('main').onSnapshot(doc => { if (!doc.exists) return; try { const d = doc.data() || {}; applyLegacyConfig(JSON.parse(d.json), d.updatedAt || 0, partExists); } catch (e) {} }, () => {});
       db.collection('logs').onSnapshot(snap => { const f = first; first = false; onSnap(snap, f); }, err => setState('err', err.code || err.message));
