@@ -3,8 +3,10 @@
    - own files (icons, manifest): cache first, refreshed in the background
    - CDN files (Tailwind, Chart.js, Font Awesome, Inter): saved on first visit so the app works offline
    To release an update, change VERSION below. */
-const VERSION = "v49";
-const SHELL_CACHE = `forklift-shell-${VERSION}`;
+const VERSION = "v50";
+// each app has its own cache name, so updating one does not wipe another on the same website
+const PREFIX = `forklift-shell-${new URL(self.registration.scope).pathname}|`;
+const SHELL_CACHE = PREFIX + VERSION;
 const CDN_CACHE = "forklift-cdn-v1";
 const SCOPE = self.registration.scope;
 
@@ -40,7 +42,7 @@ self.addEventListener("activate", event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
     await Promise.all(keys
-      .filter(k => (k.startsWith("forklift-safety-shell-") || k.startsWith("forklift-shell-")) && k !== SHELL_CACHE)
+      .filter(k => k.startsWith(PREFIX) && k !== SHELL_CACHE)
       .map(k => caches.delete(k)));
     await self.clients.claim();
   })());

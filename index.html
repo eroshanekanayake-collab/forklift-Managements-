@@ -2357,7 +2357,7 @@ function renderPills() {
   $('modelPillGroup').innerHTML = appSettings.models.map(m => pill(m, selectedModel === m, 'selectModel')).join('');
 }
 /* ---- the Inspect form follows the clock: today's date and the shift that is running now (until the person picks something by hand) ---- */
-const APP_VERSION = 'v11.9';
+const APP_VERSION = 'v11.11';
 let dsTouched = false, hiddenAt = 0;
 function autoDateShift() {
   if (editingId || dsTouched) return;
@@ -3406,6 +3406,16 @@ const Cloud = (() => {
     if (changed) { inspectionLogs.sort(byNewest); renderDashboard(); if (!$('viewWeek').classList.contains('hidden')) renderWeek(); }
     setState('ok');
   }
+  /* Admin app: only these Google accounts get in. Keep the same list as admins() in FIRESTORE_RULES.txt. */
+  const ADMIN_EMAILS = ['eroshanekanayake@gmail.com'];
+  const ADMIN_OK = 'forklift_admin_verified';   // lets a verified admin open the app without internet
+  function isAdminUser(u) { return !!(u && !u.isAnonymous && u.emailVerified && ADMIN_EMAILS.includes(String(u.email).toLowerCase()) && u.providerData.some(p => p.providerId === 'google.com')); }
+  function adminMark(v) { try { v ? localStorage.setItem(ADMIN_OK, '1') : localStorage.removeItem(ADMIN_OK); } catch (e) {} }
+  function guard() {
+    if (!IS_ADMIN) return;
+    let ok = false; try { ok = localStorage.getItem(ADMIN_OK) === '1'; } catch (e) {}
+    if (!(ok && !navigator.onLine)) showGate(false);   // locked until Google confirms who this is
+  }
   function cloudUserLabel() { const el = $('cloudLoginState'); if (!el) return; const u = firebase.auth().currentUser; el.textContent = u && !u.isAnonymous ? 'Signed in: ' + u.email : 'Not signed in (cannot edit or delete shared records)'; }
   function showGate(closable) {
     if (OPERATOR_ONLY || document.getElementById('cloudGate')) return;
@@ -3424,11 +3434,16 @@ const Cloud = (() => {
       + '<button id="cgSkip" type="button" style="border:0;background:none;color:var(--text-muted);font-size:13px;padding:8px;cursor:pointer">' + (closable ? 'Close' : 'Not now (view and add only)') + '</button></div>';
     document.body.appendChild(g);
     const q = id => document.getElementById(id), err = m => { q('cgErr').textContent = m; };
+    if (IS_ADMIN) {
+      g.querySelector('h2').textContent = 'Admin sign in';
+      g.querySelector('p').textContent = 'Only an approved admin Google account can open this app.';
+      q('cgE').style.display = q('cgP').parentElement.style.display = q('cgGo').style.display = q('cgSkip').style.display = 'none';
+    }
     q('cgEye').onclick = () => { const p = q('cgP'), s = p.type === 'password'; p.type = s ? 'text' : 'password'; q('cgEye').innerHTML = '<i class="fa-solid ' + (s ? 'fa-eye-slash' : 'fa-eye') + '"></i>'; };
     q('cgSkip').onclick = () => g.remove();
     const fail = e => { const c = (e && e.code) || ''; err(['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-email'].includes(c) ? 'Wrong email or password' : c === 'auth/network-request-failed' ? 'No internet' : c === 'auth/unauthorized-domain' ? 'Add this website in Firebase > Authentication > Settings > Authorized domains' : (c === 'auth/popup-closed-by-user' || c === 'auth/cancelled-popup-request') ? '' : (c || String(e))); };
     q('cgGo').onclick = async () => { err(''); const em = q('cgE').value.trim(), pw = q('cgP').value; if (!em || !pw) { err('Enter email and password'); return; } try { await firebase.auth().signInWithEmailAndPassword(em, pw); location.reload(); } catch (e) { fail(e); } };
-    q('cgGoogle').onclick = async () => { err(''); const pv = new firebase.auth.GoogleAuthProvider(); try { await firebase.auth().signInWithPopup(pv); location.reload(); } catch (e) { if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') { try { await firebase.auth().signInWithRedirect(pv); } catch (e2) { fail(e2); } } else fail(e); } };
+    q('cgGoogle').onclick = async () => { err(''); if (!window.firebase || !firebase.apps.length) { err('Still connecting. Check internet and try again.'); return; } const pv = new firebase.auth.GoogleAuthProvider(); pv.setCustomParameters({ prompt: 'select_account' }); try { await firebase.auth().signInWithPopup(pv); location.reload(); } catch (e) { if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') { try { await firebase.auth().signInWithRedirect(pv); } catch (e2) { fail(e2); } } else fail(e); } };
   }
   async function login() { if (OPERATOR_ONLY) return; if (!window.firebase || !firebase.apps.length) await start(); showGate(true); }
   async function selfTest() {
@@ -3442,7 +3457,7 @@ const Cloud = (() => {
     const wantDl = signed && IS_ADMIN ? 'allowed' : 'denied', ok = rd === 'allowed' && dl === wantDl && dc === 'denied';
     showToast('Security test: ' + (ok ? 'PASS' : 'FAIL'), (signed ? (IS_ADMIN ? 'Admin' : 'Signed in') : 'Not signed in') + '. Read: ' + rd + '. Delete reports: ' + dl + ' (expected ' + wantDl + '). Delete settings: ' + dc + ' (expected denied).', ok ? 'fa-shield-halved' : 'fa-triangle-exclamation');
   }
-  async function logout() { try { await firebase.auth().signOut(); } catch (e) {} location.reload(); }
+  async function logout() { adminMark(false); try { await firebase.auth().signOut(); } catch (e) {} location.reload(); }
   async function start() {
     if (started) return; started = true;
     if (!navigator.onLine) { started = false; setState('off', 'No internet'); window.addEventListener('online', start, { once: true }); return; }
@@ -3451,6 +3466,14 @@ const Cloud = (() => {
       if (!window.firebase) { await loadScript(base + 'firebase-app-compat.js'); await loadScript(base + 'firebase-auth-compat.js'); await loadScript(base + 'firebase-firestore-compat.js'); }
       if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
       const cur = await new Promise(r => { const un = firebase.auth().onAuthStateChanged(u => { un(); r(u); }); });
+      if (IS_ADMIN) {
+        if (!isAdminUser(cur)) {
+          adminMark(false); started = false; setState('off', 'Admin sign in needed'); showGate(false);
+          if (cur && !cur.isAnonymous) { document.getElementById('cgErr').textContent = cur.email + ' is not an admin account'; await firebase.auth().signOut(); }
+          return;   // nothing is loaded or sent for anyone else
+        }
+        adminMark(true); const g = document.getElementById('cloudGate'); if (g) g.remove();
+      }
       if (!cur) await firebase.auth().signInAnonymously();
       cloudUserLabel();
       { const cu = firebase.auth().currentUser; if (!OPERATOR_ONLY && cu && cu.isAnonymous) showGate(false); }
@@ -3462,7 +3485,7 @@ const Cloud = (() => {
     } catch (e) { started = false; ready = false; setState('err', e.code || e.message); }
   }
   function info() { const st = $('cloudStatus').dataset.state; showToast(st === 'ok' ? 'Synced' : st === 'busy' ? 'Syncing' : st === 'err' ? 'Sync problem' : 'Not synced', st === 'ok' ? 'Reports are shared with all phones that use this app.' : (reason || 'Working offline. Reports are kept on this phone and will sync later.'), st === 'ok' ? 'fa-cloud' : 'fa-triangle-exclamation'); if (st !== 'ok' && st !== 'busy') { started = false; start(); } }
-  return { start, push, remove, info, pushConfig, login, logout, selfTest, isSignedIn, pushPhoto, fetchPhoto, flushPhotos, pushService, removeService };
+  return { guard, start, push, remove, info, pushConfig, login, logout, selfTest, isSignedIn, pushPhoto, fetchPhoto, flushPhotos, pushService, removeService };
 })();
 
 /* ===== repair / service: a forklift leaves the company and comes back =====
@@ -3854,6 +3877,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   initApkForm(); renderDashboard();
   try { inspectionLogs = (await LogDB.all()).sort(byNewest); } catch (e) { showToast('Saving is off', 'This browser cannot store records. Export CSV often.', 'fa-triangle-exclamation'); }
   mergeBackupLogs();
+  Cloud.guard();
   Cloud.start();
   if (OPERATOR_ONLY) ['bnavToday', 'navTodayBtn', 'bnavLang', 'navLangBtn'].forEach(id => { const el = $(id); if (el) el.style.display = ''; });
   if (!IS_ADMIN) ['wkBtnPrintAll', 'wkBtnShareAll'].forEach(id => { const el = $(id); if (el) el.style.display = 'none'; });   // office copy / share all forklifts: admin only
@@ -3873,8 +3897,19 @@ window.addEventListener('DOMContentLoaded', async () => {
     </script>
     <script>
       if ("serviceWorker" in navigator) {
+        const hadOld = !!navigator.serviceWorker.controller;   // false on a first install: no update message then
+        navigator.serviceWorker.addEventListener("controllerchange", () => {
+          if (!hadOld || document.getElementById("updateBar")) return;
+          const b = document.createElement("button"); b.id = "updateBar"; b.type = "button";
+          b.textContent = "New version ready. Tap to update";
+          b.style.cssText = "position:fixed;left:16px;right:16px;top:calc(env(safe-area-inset-top,0px) + 36px);z-index:10000;padding:14px;border:0;border-radius:14px;font-weight:700;color:#fff;background:#16a34a";
+          b.onclick = () => location.reload();   // the person chooses the moment, so a half-filled check is not lost
+          document.body.appendChild(b);
+        });
         window.addEventListener("load", () => {
-          navigator.serviceWorker.register("./service-worker.js").catch(err => console.warn("Service worker registration failed:", err));
+          navigator.serviceWorker.register("./service-worker.js", { updateViaCache: "none" }).then(reg => {
+            document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(() => {}); });
+          }).catch(err => console.warn("Service worker registration failed:", err));
         });
       }
     </script>
